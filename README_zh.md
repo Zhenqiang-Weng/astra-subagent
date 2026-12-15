@@ -4,6 +4,8 @@
 
 [English](README.md) | [中文](README_zh.md)
 
+[![CI](https://github.com/Zhenqiang-Weng/astra-subagent/actions/workflows/ci.yml/badge.svg)](https://github.com/Zhenqiang-Weng/astra-subagent/actions/workflows/ci.yml) [![astra-subagent MCP server](https://glama.ai/mcp/servers/Zhenqiang-Weng/astra-subagent/badges/score.svg)](https://glama.ai/mcp/servers/Zhenqiang-Weng/astra-subagent)
+
 ![astra-subagent](docs/social-preview.png)
 
 **通过 CLI、stdio MCP 或一键 Antigravity 插件，让任意 AI 编程 Agent 直接将深度推理、架构设计、数学推导与代码审查委派给 `gpt-6.3-astra`（`reasoning_effort="max"`、`service_tier="default"`）或任意 Codex 模型。**
@@ -130,6 +132,13 @@ uv run ruff check --no-cache src tests
 uv run pytest -v                 # 单元测试与对抗测试（不消耗真实 Token）
 uv run pytest tests_e2e -q       # 黑盒 E2E 测试（CI 环境自动部署临时插件）
 ```
+
+## 在 Glama 上浏览与测试
+
+访问 [Glama MCP 服务器页面](https://glama.ai/mcp/servers/Zhenqiang-Weng/astra-subagent) 即可：
+
+- 浏览全部工具定义并查看质量评分
+- 使用 [MCP Inspector](https://glama.ai/mcp/inspector) 在线检查工具结构
 
 ## 许可证
 

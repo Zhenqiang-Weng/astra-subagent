@@ -4,6 +4,8 @@
 
 [English](README.md) | [中文](README_zh.md)
 
+[![CI](https://github.com/Zhenqiang-Weng/astra-subagent/actions/workflows/ci.yml/badge.svg)](https://github.com/Zhenqiang-Weng/astra-subagent/actions/workflows/ci.yml) [![astra-subagent MCP server](https://glama.ai/mcp/servers/Zhenqiang-Weng/astra-subagent/badges/score.svg)](https://glama.ai/mcp/servers/Zhenqiang-Weng/astra-subagent)
+
 ![astra-subagent](docs/social-preview.png)
 
 **Delegate deep reasoning, architecture design, mathematical derivations, and critical code reviews to `gpt-6.3-astra` (`reasoning_effort="max"`, `service_tier="default"`) — or any Codex model — straight from your AI coding agent via CLI, stdio MCP, or a one-command Antigravity plugin.**
@@ -130,6 +132,13 @@ uv run ruff check --no-cache src tests
 uv run pytest -v                 # Unit & adversarial suite (no live tokens spent)
 uv run pytest tests_e2e -q       # Opaque-box E2E suite (auto-stages plugin on clean CI)
 ```
+
+## Inspect on Glama
+
+View `astra-subagent` on the [Glama MCP Server Directory](https://glama.ai/mcp/servers/Zhenqiang-Weng/astra-subagent) to:
+
+- browse the server's tools and check its quality score
+- test the server online using [MCP Inspector](https://glama.ai/mcp/inspector)
 
 ## License
 
