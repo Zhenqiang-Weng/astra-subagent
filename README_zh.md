@@ -4,6 +4,8 @@
 
 [English](README.md) | [中文](README_zh.md)
 
+![astra-subagent](docs/social-preview.png)
+
 **通过 CLI、stdio MCP 或一键 Antigravity 插件，让任意 AI 编程 Agent 直接将深度推理、架构设计、数学推导与代码审查委派给 `gpt-6.3-astra`（`reasoning_effort="max"`、`service_tier="default"`）或任意 Codex 模型。**
 
 零手动复制粘贴中转、零项目硬编码、默认不设任务超时上限（按需可选超时）。开箱支持 **Antigravity**、**Codex CLI**、**Claude Code**、**Cursor** 和 **OpenCode**。

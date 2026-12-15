@@ -4,6 +4,8 @@
 
 [English](README.md) | [中文](README_zh.md)
 
+![astra-subagent](docs/social-preview.png)
+
 **Delegate deep reasoning, architecture design, mathematical derivations, and critical code reviews to `gpt-6.3-astra` (`reasoning_effort="max"`, `service_tier="default"`) — or any Codex model — straight from your AI coding agent via CLI, stdio MCP, or a one-command Antigravity plugin.**
 
 Zero manual copy-paste relay, zero project hardcoding, and unlimited default task duration (with optional per-call deadlines). Works with **Antigravity**, **Codex CLI**, **Claude Code**, **Cursor**, and **OpenCode**.
