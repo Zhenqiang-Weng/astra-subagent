@@ -6,6 +6,8 @@
 
 [![CI](https://github.com/Zhenqiang-Weng/astra-subagent/actions/workflows/ci.yml/badge.svg)](https://github.com/Zhenqiang-Weng/astra-subagent/actions/workflows/ci.yml) [![astra-subagent MCP server](https://glama.ai/mcp/servers/Zhenqiang-Weng/astra-subagent/badges/score.svg)](https://glama.ai/mcp/servers/Zhenqiang-Weng/astra-subagent)
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-zhenqiang-weng-astra-subagent-a317969b/badge.svg)](https://www.tensorblock.co/mcp/servers/github-zhenqiang-weng-astra-subagent-a317969b)
+
 ![astra-subagent](docs/social-preview.png)
 
 **通过 CLI、stdio MCP 或一键 Antigravity 插件，让任意 AI 编程 Agent 直接将深度推理、架构设计、数学推导与代码审查委派给 `gpt-6.3-astra`（`reasoning_effort="max"`、`service_tier="default"`）或任意 Codex 模型。**
