@@ -1,0 +1,66 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "astra-subagent"
+version = "0.2.0"
+description = "Reusable subagent delegation interface, CLI, stdio MCP server, and Antigravity plugin for delegating deep reasoning tasks via the local codex CLI."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+authors = [
+    { name = "Zhenqiang Weng" },
+]
+keywords = ["mcp", "codex", "astra", "subagent", "antigravity", "reasoning", "cli"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+dependencies = [
+    "mcp>=1.9.0",
+    "pydantic>=2.10.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/Zhenqiang-Weng/astra-subagent"
+Repository = "https://github.com/Zhenqiang-Weng/astra-subagent"
+Issues = "https://github.com/Zhenqiang-Weng/astra-subagent/issues"
+
+[project.scripts]
+astra-subagent = "astra_subagent.cli:main"
+astra-subagent-mcp = "astra_subagent.mcp_server:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24.0",
+    "ruff>=0.8",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/astra_subagent"]
+
+[tool.uv]
+package = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "B", "UP"]

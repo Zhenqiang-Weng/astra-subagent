@@ -1,0 +1,12 @@
+{
+  "model": "gpt-6.3-astra",
+  "reasoning_effort": "max",
+  "speed_tier": "default",
+  "sandbox": "read-only",
+  "timeout_s": 300.0,
+  "ephemeral": true,
+  "ignore_user_config": true,
+  "ignore_rules": true,
+  "skip_git_repo_check": true,
+  "codex_bin": null
+}

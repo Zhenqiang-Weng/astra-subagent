@@ -1,0 +1,14 @@
+{
+  "name": "astra-subagent",
+  "displayName": "Astra 6.3 Max Subagent",
+  "description": "Reusable subagent, skill, and stdio MCP integration that delegates design, exploratory reasoning, mathematical derivations, and technical reviews to astra 6.3 max (or any configured Codex model) via the local codex CLI.",
+  "version": "0.2.0",
+  "author": "Zhenqiang Weng",
+  "repository": "https://github.com/Zhenqiang-Weng/astra-subagent",
+  "license": "MIT",
+  "suggestedPrompts": [
+    "Delegate a mathematical derivation or proof verification to astra 6.3 max",
+    "Ask astra 6.3 max to design the architecture and failure modes for this module",
+    "Check astra 6.3 max codex CLI health and run a dry-run command trace"
+  ]
+}
