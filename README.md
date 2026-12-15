@@ -6,6 +6,8 @@
 
 [![CI](https://github.com/Zhenqiang-Weng/astra-subagent/actions/workflows/ci.yml/badge.svg)](https://github.com/Zhenqiang-Weng/astra-subagent/actions/workflows/ci.yml) [![astra-subagent MCP server](https://glama.ai/mcp/servers/Zhenqiang-Weng/astra-subagent/badges/score.svg)](https://glama.ai/mcp/servers/Zhenqiang-Weng/astra-subagent)
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-zhenqiang-weng-astra-subagent-a317969b/badge.svg)](https://www.tensorblock.co/mcp/servers/github-zhenqiang-weng-astra-subagent-a317969b)
+
 ![astra-subagent](docs/social-preview.png)
 
 **Delegate deep reasoning, architecture design, mathematical derivations, and critical code reviews to `gpt-6.3-astra` (`reasoning_effort="max"`, `service_tier="default"`) — or any Codex model — straight from your AI coding agent via CLI, stdio MCP, or a one-command Antigravity plugin.**
