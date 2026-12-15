@@ -16,14 +16,17 @@ Delegate complex reasoning, architecture design, mathematical derivations, and t
 
 - **Model**: `gpt-6.3-astra` (`-m gpt-6.3-astra`, configurable via `ASTRA_MODEL` or `astra-subagent config set model ...`)
 - **Reasoning effort**: `max` (`-c model_reasoning_effort="max"`)
-- **Speed tier**: `default` (`-c service_tier="default"`, fast mode disabled by default; optional `"fast"` / `"priority"` override)
+- **Speed tier**: `default` (`-c service_tier="default"`, optional `"fast"` / `"priority"` override)
+- **Timeout**: `null` (unlimited by default; pass `--timeout <seconds>` or `timeout_s` only when a cap is desired)
 - **Isolation & reproducibility**: `--ephemeral`, `--ignore-user-config`, `--ignore-rules`, `--skip-git-repo-check`, `--color never`
 - **Default sandbox**: `-s read-only` (configurable to `workspace-write` or `danger-full-access`)
 
-## Primary Interface: Zero-Relay MCP (`astra-subagent_astra-subagent`)
+## Primary Interface: Zero-Relay MCP (`astra-subagent`)
+
+Use the `astra-subagent` MCP server tools directly:
 
 - `astra_health()`: Verify local `codex` binary resolution, version, and authentication.
-- `delegate_to_astra(prompt, mode="general", cwd=None, context_files=None, timeout_s=None, sandbox=None, dry_run=False, output_schema=None)`: Always pass `cwd` explicitly so the remote reasoning run sees the active workspace.
+- `delegate_to_astra(prompt, mode="general", cwd=None, context_files=None, timeout_s=None, sandbox=None, dry_run=False, output_schema=None)`: Always pass `cwd` explicitly so the reasoning run sees the active workspace.
 
 ## Fallback Interface: CLI Wrapper (`delegate.sh`)
 

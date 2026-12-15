@@ -1055,6 +1055,10 @@ def test_t1_f8_05_agent_descriptor_frontmatter_valid(
     assert isinstance(fm.get("description"), str) and fm["description"].strip()
     assert fm.get("subagent") is True
     assert fm.get("mainAgent") is False
+    assert fm.get("inheritMcp") is True
+    tools = fm.get("tools") or []
+    assert "call_mcp_tool" not in tools
+    assert not any(str(t).startswith("mcp_") for t in tools)
     assert "astra" in body.lower() and "6.3" in body
 
 

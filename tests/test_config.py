@@ -17,7 +17,7 @@ def test_astra_config_defaults() -> None:
     assert cfg.reasoning_effort == "max"
     assert cfg.speed_tier == "default"
     assert cfg.sandbox == "read-only"
-    assert cfg.timeout_s == 300.0
+    assert cfg.timeout_s is None
     assert cfg.ephemeral is True
     assert cfg.ignore_user_config is True
     assert cfg.ignore_rules is True
@@ -199,4 +199,15 @@ def test_json_config_file_precedence_and_cli_helpers(
     assert json.loads(capsys.readouterr().out)["value"] == "priority"
 
     assert cli_main(["mcp-config", "--client", "codex"]) == 0
-    assert "[mcp_servers.astra-subagent]" in capsys.readouterr().out
+    codex_snippet = capsys.readouterr().out
+    assert "[mcp_servers.astra-subagent]" in codex_snippet
+    assert "startup_timeout_sec = 20" in codex_snippet
+    assert "tool_timeout_sec =" in codex_snippet
+
+    # Unlimited timeout via env and config CLI
+    monkeypatch.setenv("ASTRA_TIMEOUT_S", "unlimited")
+    assert config_from_env().timeout_s is None
+    monkeypatch.delenv("ASTRA_TIMEOUT_S", raising=False)
+    assert cli_main(["config", "set", "timeout_s", "none", "--config", str(cfg_file)]) == 0
+    assert json.loads(capsys.readouterr().out)["value"] is None
+    assert config_from_env(config_path=cfg_file).timeout_s is None

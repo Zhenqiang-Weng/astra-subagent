@@ -52,9 +52,12 @@ CONFIG_SCHEMA: dict[str, dict[str, Any]] = {
         "description": "Codex sandbox policy (default: read-only).",
     },
     "timeout_s": {
-        "type": "float",
+        "type": "optional_float",
         "env": "ASTRA_TIMEOUT_S",
-        "description": "Default execution timeout in seconds (must be finite and > 0).",
+        "description": (
+            "Optional default execution timeout in seconds "
+            "(null = no timeout cap; numeric values must be finite and > 0)."
+        ),
     },
     "ephemeral": {
         "type": "bool",
@@ -91,7 +94,7 @@ class AstraConfig(BaseModel):
     reasoning_effort: ReasoningEffort = "max"
     speed_tier: SpeedTier = "default"
     sandbox: SandboxMode = "read-only"
-    timeout_s: float = Field(default=300.0, gt=0.0, allow_inf_nan=False)
+    timeout_s: float | None = Field(default=None, gt=0.0, allow_inf_nan=False)
     ephemeral: bool = True
     ignore_user_config: bool = True
     ignore_rules: bool = True
@@ -212,8 +215,10 @@ def config_from_env(
         cfg_file = resolve_config_path(config_path)
         file_data = _read_config_file(cfg_file)
         for field_name in CONFIG_SCHEMA:
-            if field_name in file_data and file_data[field_name] is not None:
-                data[field_name] = file_data[field_name]
+            if field_name in file_data:
+                val = file_data[field_name]
+                if val is not None or field_name in {"timeout_s", "codex_bin"}:
+                    data[field_name] = val
 
     env_str_map = {
         "ASTRA_CODEX_BIN": "codex_bin",
@@ -229,13 +234,17 @@ def config_from_env(
 
     raw_timeout = os.environ.get("ASTRA_TIMEOUT_S")
     if raw_timeout is not None and raw_timeout.strip():
-        try:
-            parsed_timeout = float(raw_timeout.strip())
-        except ValueError as exc:
-            raise ValueError(f"Invalid float for ASTRA_TIMEOUT_S: {raw_timeout!r}") from exc
-        if not math.isfinite(parsed_timeout) or parsed_timeout <= 0:
-            raise ValueError(f"ASTRA_TIMEOUT_S must be finite and > 0: {raw_timeout!r}")
-        data["timeout_s"] = parsed_timeout
+        stripped_timeout = raw_timeout.strip()
+        if stripped_timeout.lower() in {"none", "null", "unlimited", "off"}:
+            data["timeout_s"] = None
+        else:
+            try:
+                parsed_timeout = float(stripped_timeout)
+            except ValueError as exc:
+                raise ValueError(f"Invalid float for ASTRA_TIMEOUT_S: {raw_timeout!r}") from exc
+            if not math.isfinite(parsed_timeout) or parsed_timeout <= 0:
+                raise ValueError(f"ASTRA_TIMEOUT_S must be finite and > 0: {raw_timeout!r}")
+            data["timeout_s"] = parsed_timeout
 
     env_bool_map = {
         "ASTRA_EPHEMERAL": "ephemeral",
@@ -282,6 +291,18 @@ def parse_config_value(key: str, raw_value: str) -> Any:
     stripped = raw_value.strip()
     if kind == "optional_path" and stripped.lower() in ("", "null", "none"):
         return None
+    if kind == "optional_float":
+        if stripped.lower() in ("", "null", "none", "unlimited", "off"):
+            return None
+        try:
+            val = float(stripped)
+        except ValueError as exc:
+            raise ValueError(
+                f"{key} must be a positive float or 'none', got {raw_value!r}"
+            ) from exc
+        if not math.isfinite(val) or val <= 0:
+            raise ValueError(f"{key} must be finite and > 0, got {raw_value!r}")
+        return val
     if kind == "bool":
         return _parse_env_bool(stripped, key)
     if kind == "float":

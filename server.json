@@ -1,0 +1,28 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Zhenqiang-Weng/astra-subagent",
+  "title": "Astra 6.3 Max Subagent",
+  "description": "Reusable subagent CLI, stdio MCP server, and Antigravity plugin delegating deep reasoning, architecture design, mathematical derivations, and critical code reviews via local codex CLI.",
+  "version": "0.3.0",
+  "repository": {
+    "url": "https://github.com/Zhenqiang-Weng/astra-subagent",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "astra-subagent",
+      "version": "0.3.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "serve"
+        }
+      ]
+    }
+  ]
+}

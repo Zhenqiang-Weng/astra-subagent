@@ -6,7 +6,6 @@ import argparse
 import json
 import math
 import os
-import shutil
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -14,9 +13,18 @@ from typing import Any, NoReturn
 
 from pydantic import ValidationError
 
+from astra_subagent import __version__
+from astra_subagent.client_config import (
+    SUPPORTED_CLIENTS,
+    install_mcp_client,
+    render_snippet,
+    resolve_executable,
+    uninstall_mcp_client,
+)
 from astra_subagent.codex_runner import CodexHealth, CodexRunner
 from astra_subagent.config import (
     CONFIG_SCHEMA,
+    AstraConfig,
     config_from_env,
     init_config,
     resolve_config_path,
@@ -24,11 +32,15 @@ from astra_subagent.config import (
     unset_config_value,
 )
 from astra_subagent.delegator import DelegationRequest, DelegationResult, delegate_task
+from astra_subagent.plugin_installer import install_plugin, plugin_status, uninstall_plugin
 
 VALID_MODES = ("design", "explore", "math_derivation", "review", "general")
 VALID_EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra", "persistent")
 VALID_TIERS = ("default", "fast", "priority")
 VALID_SANDBOXES = ("read-only", "workspace-write", "danger-full-access")
+DEFAULT_SERVER_NAME = "astra-subagent"
+CODEX_STARTUP_TIMEOUT_SEC = 20
+CODEX_DEFAULT_TOOL_TIMEOUT_SEC = 3600
 
 
 class _AstraArgumentParser(argparse.ArgumentParser):
@@ -61,7 +73,13 @@ def _add_execution_flags(parser: argparse.ArgumentParser, *, is_dry_run_alias: b
         "--timeout",
         type=float,
         default=None,
-        help="Timeout in seconds (must be > 0).",
+        help="Optional timeout in seconds (must be > 0; omitted = unlimited).",
+    )
+    parser.add_argument(
+        "--no-timeout",
+        action="store_true",
+        default=False,
+        help="Explicitly disable any configured timeout cap for this run.",
     )
     parser.add_argument(
         "--sandbox",
@@ -142,10 +160,21 @@ def _add_execution_flags(parser: argparse.ArgumentParser, *, is_dry_run_alias: b
 
 
 def _build_parser(json_requested: bool) -> argparse.ArgumentParser:
+    cfg_parent = argparse.ArgumentParser(add_help=False)
+    cfg_parent.add_argument(
+        "--config", default=argparse.SUPPRESS, help="Override config.json path."
+    )
+
     parser = _AstraArgumentParser(
         prog="astra-subagent",
-        description="Reusable subagent CLI for astra 6.3 max via local codex CLI.",
+        description="Reusable subagent CLI and MCP utility for astra 6.3 max via local codex CLI.",
         json_requested=json_requested,
+    )
+    parser.add_argument(
+        "-V",
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
     )
     subparsers = parser.add_subparsers(dest="subcommand", required=True)
 
@@ -163,6 +192,12 @@ def _build_parser(json_requested: bool) -> argparse.ArgumentParser:
     )
     _add_execution_flags(dry_run_parser, is_dry_run_alias=True)
 
+    subparsers.add_parser(
+        "serve",
+        help="Run the stdio MCP server (same as `astra-subagent-mcp`).",
+        json_requested=json_requested,
+    )
+
     doctor_parser = subparsers.add_parser(
         "doctor",
         help="Check codex binary availability, version, and login status.",
@@ -173,6 +208,12 @@ def _build_parser(json_requested: bool) -> argparse.ArgumentParser:
         action="store_true",
         default=False,
         help="Emit machine-readable JSON diagnostics.",
+    )
+    doctor_parser.add_argument(
+        "--check-flags",
+        action="store_true",
+        default=False,
+        help="Verify required `codex exec` flags via `codex exec --help` (zero tokens).",
     )
     doctor_parser.add_argument(
         "--codex-bin",
@@ -205,41 +246,112 @@ def _build_parser(json_requested: bool) -> argparse.ArgumentParser:
     config_parser.add_argument("--config", default=None, help="Override config.json path.")
     config_sub = config_parser.add_subparsers(dest="config_cmd", required=True)
     config_sub.add_parser(
-        "show", help="Show active merged configuration.", json_requested=json_requested
+        "show",
+        parents=[cfg_parent],
+        help="Show active merged configuration.",
+        json_requested=json_requested,
     )
     config_sub.add_parser(
-        "path", help="Print active config.json path.", json_requested=json_requested
+        "path",
+        parents=[cfg_parent],
+        help="Print active config.json path.",
+        json_requested=json_requested,
     )
     config_sub.add_parser(
         "keys",
+        parents=[cfg_parent],
         help="List supported configuration keys and env vars.",
         json_requested=json_requested,
     )
     c_init = config_sub.add_parser(
-        "init", help="Create starter config.json.", json_requested=json_requested
+        "init",
+        parents=[cfg_parent],
+        help="Create starter config.json.",
+        json_requested=json_requested,
     )
     c_init.add_argument("--force", action="store_true", help="Overwrite existing config.json.")
     c_set = config_sub.add_parser(
-        "set", help="Set a configuration value.", json_requested=json_requested
+        "set",
+        parents=[cfg_parent],
+        help="Set a configuration value.",
+        json_requested=json_requested,
     )
     c_set.add_argument("key")
     c_set.add_argument("value")
     c_unset = config_sub.add_parser(
-        "unset", help="Remove a configuration key override.", json_requested=json_requested
+        "unset",
+        parents=[cfg_parent],
+        help="Remove a configuration key override.",
+        json_requested=json_requested,
     )
     c_unset.add_argument("key")
+
+    plugin_parser = subparsers.add_parser(
+        "plugin",
+        help="Install, inspect, or uninstall the bundled Antigravity plugin.",
+        json_requested=json_requested,
+    )
+    plugin_sub = plugin_parser.add_subparsers(dest="plugin_cmd", required=True)
+    p_pinst = plugin_sub.add_parser(
+        "install",
+        help="Install bundled Antigravity plugin with resolved binary paths.",
+        json_requested=json_requested,
+    )
+    p_pinst.add_argument("--plugin-dir", default=None, help="Override target plugin directory.")
+    p_pinst.add_argument("--mcp-command", default=None, help="Override astra-subagent-mcp path.")
+    p_pinst.add_argument("--cli-command", default=None, help="Override astra-subagent CLI path.")
+    p_pinst.add_argument("--dry-run", action="store_true", help="Preview without writing files.")
+
+    p_pstat = plugin_sub.add_parser(
+        "status",
+        help="Inspect Antigravity plugin installation health.",
+        json_requested=json_requested,
+    )
+    p_pstat.add_argument("--plugin-dir", default=None, help="Override target plugin directory.")
+
+    p_puninst = plugin_sub.add_parser(
+        "uninstall",
+        help="Remove installed Antigravity plugin directory.",
+        json_requested=json_requested,
+    )
+    p_puninst.add_argument("--plugin-dir", default=None, help="Override target plugin directory.")
+    p_puninst.add_argument("--dry-run", action="store_true", help="Preview without removing files.")
 
     mcp_cfg_parser = subparsers.add_parser(
         "mcp-config",
         help="Print ready-to-paste MCP client configuration snippet.",
         json_requested=json_requested,
     )
-    mcp_cfg_parser.add_argument(
-        "--client",
-        choices=("antigravity", "codex", "opencode", "claude", "cursor"),
-        default="antigravity",
-    )
+    mcp_cfg_parser.add_argument("--client", choices=SUPPORTED_CLIENTS, default="antigravity")
+    mcp_cfg_parser.add_argument("--name", default=DEFAULT_SERVER_NAME)
     mcp_cfg_parser.add_argument("--command", default=None, help="Explicit astra-subagent-mcp path.")
+    mcp_cfg_parser.add_argument("--schema", choices=("v1", "v2"), default="v2")
+
+    inst_parser = subparsers.add_parser(
+        "install-mcp",
+        help="Safely register astra-subagent in an MCP client config (with automatic backup).",
+        json_requested=json_requested,
+    )
+    inst_parser.add_argument("--client", choices=SUPPORTED_CLIENTS, required=True)
+    inst_parser.add_argument("--name", default=DEFAULT_SERVER_NAME)
+    inst_parser.add_argument("--command", default=None, help="Explicit astra-subagent-mcp path.")
+    inst_parser.add_argument("--config-path", default=None, help="Override client config path.")
+    inst_parser.add_argument("--schema", choices=("auto", "v1", "v2"), default="auto")
+    inst_parser.add_argument("--replace", action="store_true", help="Overwrite conflicting entry.")
+    inst_parser.add_argument(
+        "--dry-run", action="store_true", help="Preview without modifying disk."
+    )
+
+    uninst_parser = subparsers.add_parser(
+        "uninstall-mcp",
+        help="Safely remove astra-subagent from an MCP client config.",
+        json_requested=json_requested,
+    )
+    uninst_parser.add_argument("--client", choices=SUPPORTED_CLIENTS, required=True)
+    uninst_parser.add_argument("--name", default=DEFAULT_SERVER_NAME)
+    uninst_parser.add_argument("--config-path", default=None, help="Override client config path.")
+    uninst_parser.add_argument("--dry-run", action="store_true", help="Preview without modifying.")
+
     return parser
 
 
@@ -310,8 +422,9 @@ def _load_output_schema(path_str: str | None) -> dict[str, Any] | None:
     return parsed
 
 
-def _format_health_text(health: CodexHealth) -> str:
-    status = "OK" if health.ok else "UNHEALTHY"
+def _format_health_text(health: CodexHealth, flags_report: dict[str, Any] | None = None) -> str:
+    overall_ok = health.ok and (flags_report is None or bool(flags_report.get("ok")))
+    status = "OK" if overall_ok else "UNHEALTHY"
     lines = [
         f"Astra Subagent Doctor ({status})",
         f"- Codex found: {health.codex_found}",
@@ -322,8 +435,15 @@ def _format_health_text(health: CodexHealth) -> str:
         f"- Target model: {health.model} "
         f"(reasoning={health.reasoning_effort}, speed={health.speed_tier})",
     ]
+    if flags_report is not None:
+        missing = flags_report.get("missing_flags") or []
+        lines.append(
+            f"- Exec flags check: {'OK' if flags_report.get('ok') else f'MISSING {missing}'}"
+        )
     if health.error:
         lines.append(f"- Error: {health.error}")
+    elif flags_report is not None and flags_report.get("error"):
+        lines.append(f"- Flags error: {flags_report['error']}")
     return "\n".join(lines)
 
 
@@ -338,15 +458,29 @@ def _handle_doctor(args: argparse.Namespace) -> int:
     except (ValidationError, ValueError) as exc:
         return _emit_usage_error(str(exc), as_json=args.json)
 
-    health = CodexRunner(config).check_health()
+    runner = CodexRunner(config)
+    health = runner.check_health()
+    flags_report: dict[str, Any] | None = None
+    if args.check_flags:
+        flags_report = runner.check_flags()
+
+    overall_ok = health.ok and (flags_report is None or bool(flags_report.get("ok")))
     if args.json:
-        print(health.model_dump_json(indent=2))
+        payload = health.model_dump(mode="json")
+        if flags_report is not None:
+            payload["flags_check"] = flags_report
+            payload["ok"] = overall_ok
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
     else:
-        print(_format_health_text(health))
-    return 0 if health.ok else 1
+        print(_format_health_text(health, flags_report))
+    return 0 if overall_ok else 1
 
 
 def _handle_run(args: argparse.Namespace) -> int:
+    if args.no_timeout and args.timeout is not None:
+        return _emit_usage_error(
+            "Provide either --timeout or --no-timeout, not both.", as_json=args.json
+        )
     if args.timeout is not None and (not math.isfinite(args.timeout) or args.timeout <= 0):
         return _emit_usage_error("--timeout must be finite and > 0.", as_json=args.json)
 
@@ -362,6 +496,8 @@ def _handle_run(args: argparse.Namespace) -> int:
             timeout_s=args.timeout,
             ignore_user_config=False if args.no_ignore_user_config else None,
         )
+        if args.no_timeout:
+            config = config.model_copy(update={"timeout_s": None})
         request = DelegationRequest(
             mode=args.mode,
             prompt=prompt,
@@ -405,52 +541,39 @@ def _handle_run(args: argparse.Namespace) -> int:
     return 1
 
 
-def _resolve_mcp_command() -> str:
-    found = shutil.which("astra-subagent-mcp")
-    if found:
-        return found
-    candidate = Path(sys.executable).resolve().parent / "astra-subagent-mcp"
-    if candidate.is_file():
-        return str(candidate)
-    return "astra-subagent-mcp"
-
-
-def _render_mcp_snippet(client: str, command: str) -> str:
-    if client == "codex":
-        return f'[mcp_servers.astra-subagent]\ncommand = "{command}"\nargs = []\n'
-    if client == "opencode":
-        return json.dumps(
-            {"mcp": {"servers": {"astra-subagent": {"type": "local", "command": [command]}}}},
-            indent=2,
-        )
-    return json.dumps(
-        {"mcpServers": {"astra-subagent": {"command": command, "args": []}}},
-        indent=2,
-    )
+def _codex_tool_timeout_sec() -> int:
+    try:
+        cfg = config_from_env()
+    except Exception:
+        cfg = AstraConfig()
+    if cfg.timeout_s is None:
+        return CODEX_DEFAULT_TOOL_TIMEOUT_SEC
+    return max(120, int(cfg.timeout_s + 30))
 
 
 def _handle_config(args: argparse.Namespace) -> int:
+    cfg_arg: str | None = getattr(args, "config", None)
     try:
         if args.config_cmd == "path":
-            print(str(resolve_config_path(args.config)))
+            print(str(resolve_config_path(cfg_arg)))
             return 0
         if args.config_cmd == "keys":
             print(json.dumps(CONFIG_SCHEMA, indent=2, ensure_ascii=False))
             return 0
         if args.config_cmd == "show":
-            cfg_path = resolve_config_path(args.config)
-            cfg = config_from_env(config_path=args.config)
+            cfg_path = resolve_config_path(cfg_arg)
+            cfg = config_from_env(config_path=cfg_arg)
             payload = cfg.model_dump(mode="json")
             payload["config_file"] = str(cfg_path)
             payload["config_file_exists"] = cfg_path.is_file()
             print(json.dumps(payload, indent=2, ensure_ascii=False))
             return 0
         if args.config_cmd == "init":
-            path = init_config(args.config, force=args.force)
+            path = init_config(cfg_arg, force=args.force)
             print(json.dumps({"ok": True, "config_file": str(path)}, indent=2))
             return 0
         if args.config_cmd == "set":
-            path, val = set_config_value(args.key, args.value, args.config)
+            path, val = set_config_value(args.key, args.value, cfg_arg)
             print(
                 json.dumps(
                     {"ok": True, "config_file": str(path), "key": args.key, "value": val},
@@ -460,12 +583,33 @@ def _handle_config(args: argparse.Namespace) -> int:
             )
             return 0
         if args.config_cmd == "unset":
-            path = unset_config_value(args.key, args.config)
+            path = unset_config_value(args.key, cfg_arg)
             print(json.dumps({"ok": True, "config_file": str(path), "unset": args.key}, indent=2))
             return 0
     except (ValidationError, ValueError, OSError) as exc:
         return _emit_usage_error(str(exc), as_json=True)
     return 2
+
+
+def _handle_plugin(args: argparse.Namespace) -> int:
+    try:
+        if args.plugin_cmd == "install":
+            res = install_plugin(
+                plugin_dir=args.plugin_dir,
+                mcp_command=args.mcp_command,
+                cli_command=args.cli_command,
+                dry_run=args.dry_run,
+            )
+        elif args.plugin_cmd == "status":
+            res = plugin_status(plugin_dir=args.plugin_dir)
+        elif args.plugin_cmd == "uninstall":
+            res = uninstall_plugin(plugin_dir=args.plugin_dir, dry_run=args.dry_run)
+        else:
+            return 2
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0 if res.get("ok") else 1
+    except (ValueError, OSError) as exc:
+        return _emit_usage_error(str(exc), as_json=True)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -475,14 +619,66 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_parser(json_requested=json_requested)
     args = parser.parse_args(raw_argv)
 
+    if args.subcommand == "serve":
+        from astra_subagent.mcp_server import main as mcp_main
+
+        mcp_main()
+        return 0
     if args.subcommand == "doctor":
         return _handle_doctor(args)
     if args.subcommand in {"run", "dry-run"}:
         return _handle_run(args)
     if args.subcommand == "config":
         return _handle_config(args)
+    if args.subcommand == "plugin":
+        return _handle_plugin(args)
     if args.subcommand == "mcp-config":
-        cmd = args.command or _resolve_mcp_command()
-        print(_render_mcp_snippet(args.client, cmd))
+        try:
+            cmd = resolve_executable("astra-subagent-mcp", explicit=args.command)
+            is_codex = args.client == "codex"
+            snippet = render_snippet(
+                client=args.client,
+                server_name=args.name,
+                command=cmd,
+                args=[],
+                opencode_schema=args.schema,
+                codex_startup_timeout_sec=CODEX_STARTUP_TIMEOUT_SEC if is_codex else None,
+                codex_tool_timeout_sec=_codex_tool_timeout_sec() if is_codex else None,
+            )
+        except (ValueError, OSError) as exc:
+            return _emit_usage_error(str(exc), as_json=json_requested)
+        print(snippet, end="" if args.client == "codex" else "\n")
         return 0
+    if args.subcommand == "install-mcp":
+        try:
+            cmd = resolve_executable("astra-subagent-mcp", explicit=args.command)
+            is_codex = args.client == "codex"
+            res = install_mcp_client(
+                client=args.client,
+                server_name=args.name,
+                command=cmd,
+                args=[],
+                config_path=args.config_path,
+                opencode_schema=args.schema,
+                codex_startup_timeout_sec=CODEX_STARTUP_TIMEOUT_SEC if is_codex else None,
+                codex_tool_timeout_sec=_codex_tool_timeout_sec() if is_codex else None,
+                replace=args.replace,
+                dry_run=args.dry_run,
+            )
+        except (ValueError, OSError) as exc:
+            return _emit_usage_error(str(exc), as_json=True)
+        print(json.dumps(res.to_dict(), indent=2, ensure_ascii=False))
+        return 0 if res.ok else 1
+    if args.subcommand == "uninstall-mcp":
+        try:
+            res = uninstall_mcp_client(
+                client=args.client,
+                server_name=args.name,
+                config_path=args.config_path,
+                dry_run=args.dry_run,
+            )
+        except (ValueError, OSError) as exc:
+            return _emit_usage_error(str(exc), as_json=True)
+        print(json.dumps(res.to_dict(), indent=2, ensure_ascii=False))
+        return 0 if res.ok else 1
     return _emit_usage_error(f"Unknown subcommand: {args.subcommand}", as_json=json_requested)

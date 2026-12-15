@@ -223,3 +223,136 @@ async def test_mcp_stdio_end_to_end(tmp_path: Path, fake_codex: Path) -> None:
                 {"prompt": "   ", "mode": "general"},
             )
             assert bad_stdio_res.is_error is True
+
+
+def test_cli_plugin_install_status_uninstall_and_install_mcp(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_mcp = tmp_path / "astra-subagent-mcp"
+    fake_mcp.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake_mcp.chmod(0o755)
+
+    fake_cli = tmp_path / "astra-subagent"
+    fake_cli.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake_cli.chmod(0o755)
+
+    gemini_dir = tmp_path / "gemini_home"
+    monkeypatch.setenv("ANTIGRAVITY_GEMINI_DIR", str(gemini_dir))
+    plugin_target = gemini_dir / "config" / "plugins" / "astra-subagent"
+
+    # Dry-run writes nothing
+    assert (
+        cli_main(
+            [
+                "plugin",
+                "install",
+                "--plugin-dir",
+                str(plugin_target),
+                "--mcp-command",
+                str(fake_mcp),
+                "--cli-command",
+                str(fake_cli),
+                "--dry-run",
+            ]
+        )
+        == 0
+    )
+    dry = json.loads(capsys.readouterr().out)
+    assert dry["action"] == "dry_run"
+    assert not plugin_target.exists()
+
+    # Real install creates valid bundle with clean agent frontmatter (no dynamic MCP tools!)
+    assert (
+        cli_main(
+            [
+                "plugin",
+                "install",
+                "--plugin-dir",
+                str(plugin_target),
+                "--mcp-command",
+                str(fake_mcp),
+                "--cli-command",
+                str(fake_cli),
+            ]
+        )
+        == 0
+    )
+    installed = json.loads(capsys.readouterr().out)
+    assert installed["ok"] is True
+    assert installed["action"] == "installed"
+    agent_text = (plugin_target / "agents" / "astra-6-3-max.md").read_text(encoding="utf-8")
+    assert "call_mcp_tool" not in agent_text
+    assert "mcp_astra-subagent_astra-subagent_" not in agent_text
+    assert "inheritMcp: true" in agent_text
+
+    # Plugin status passes
+    assert cli_main(["plugin", "status", "--plugin-dir", str(plugin_target)]) == 0
+    st = json.loads(capsys.readouterr().out)
+    assert st["ok"] is True
+    assert st["mcp_executable"] is True
+
+    # Global MCP install warns on collision and uninstall removes cleanly
+    codex_cfg = tmp_path / "codex.toml"
+    assert (
+        cli_main(
+            [
+                "install-mcp",
+                "--client",
+                "codex",
+                "--config-path",
+                str(codex_cfg),
+                "--command",
+                str(fake_mcp),
+            ]
+        )
+        == 0
+    )
+    inst_mcp = json.loads(capsys.readouterr().out)
+    assert inst_mcp["ok"] is True
+    assert "tool_timeout_sec = 3600" in codex_cfg.read_text(encoding="utf-8")
+
+    assert (
+        cli_main(
+            [
+                "uninstall-mcp",
+                "--client",
+                "codex",
+                "--config-path",
+                str(codex_cfg),
+            ]
+        )
+        == 0
+    )
+    assert json.loads(capsys.readouterr().out)["action"] == "removed"
+
+    # Plugin uninstall removes directory cleanly
+    assert cli_main(["plugin", "uninstall", "--plugin-dir", str(plugin_target)]) == 0
+    assert json.loads(capsys.readouterr().out)["action"] == "removed"
+    assert not plugin_target.exists()
+
+
+def test_cli_no_timeout_overrides_env_timeout(
+    tmp_path: Path,
+    fake_codex: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from astra_subagent.codex_runner import CodexRunner
+
+    observed: list[float | None] = []
+    orig_run = CodexRunner.run
+
+    def spy_run(self: CodexRunner, prompt: str, **kwargs: object):
+        observed.append(kwargs.get("timeout_s"))  # type: ignore[arg-type]
+        return orig_run(self, prompt, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(CodexRunner, "run", spy_run)
+    monkeypatch.setenv("ASTRA_TIMEOUT_S", "45")
+
+    rc = cli_main(["run", "--no-timeout", "--dry-run", "--cwd", str(tmp_path), "--json", "hi"])
+    assert rc == 0
+    assert json.loads(capsys.readouterr().out)["ok"] is True
+    assert observed[-1] is None
+

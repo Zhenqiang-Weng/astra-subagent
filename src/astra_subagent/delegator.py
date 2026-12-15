@@ -47,7 +47,7 @@ class DelegationRequest(BaseModel):
     prompt: str
     context_files: list[str] = Field(default_factory=list)
     cwd: str | None = None
-    timeout_s: float = Field(default=300.0, gt=0.0, allow_inf_nan=False)
+    timeout_s: float | None = Field(default=None, gt=0.0, allow_inf_nan=False)
     sandbox: SandboxMode = "read-only"
     output_schema: dict[str, Any] | None = None
     dry_run: bool = False

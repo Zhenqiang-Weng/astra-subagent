@@ -196,7 +196,7 @@ def test_t5_02_delegator_honors_env_and_config_unless_explicitly_set(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     req_default = DelegationRequest(prompt="hi")
-    assert req_default.timeout_s == 300.0
+    assert req_default.timeout_s is None
     assert req_default.sandbox == "read-only"
 
     recorded_calls: list[dict[str, Any]] = []

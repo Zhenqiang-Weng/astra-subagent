@@ -882,9 +882,37 @@ def astra_python_bin(request: pytest.FixtureRequest) -> Path:
 
 
 @pytest.fixture(scope="session")
-def plugin_dir(request: pytest.FixtureRequest) -> Path:
-    p = Path(os.environ.get("ASTRA_PLUGIN_DIR", str(DEFAULT_PLUGIN_DIR)))
-    return _require_dir(p, "ASTRA_PLUGIN_DIR", _allow_missing(request))
+def plugin_dir(
+    request: pytest.FixtureRequest,
+    tmp_path_factory: pytest.TempPathFactory,
+    astra_bin: Path,
+    astra_mcp_bin: Path,
+) -> Path:
+    explicit = os.environ.get("ASTRA_PLUGIN_DIR")
+    if explicit:
+        return _require_dir(Path(explicit), "ASTRA_PLUGIN_DIR", _allow_missing(request))
+    if DEFAULT_PLUGIN_DIR.is_dir():
+        return DEFAULT_PLUGIN_DIR
+    # On clean CI environments without a preinstalled ~/.gemini plugin, install into a temp dir.
+    staged = tmp_path_factory.mktemp("astra_plugin") / "astra-subagent"
+    proc = subprocess.run(
+        [
+            str(astra_bin),
+            "plugin",
+            "install",
+            "--plugin-dir",
+            str(staged),
+            "--mcp-command",
+            str(astra_mcp_bin),
+            "--cli-command",
+            str(astra_bin),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"Failed staging plugin for E2E: {proc.stdout}\n{proc.stderr}"
+    return staged
 
 
 @pytest.fixture

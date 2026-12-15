@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "astra-subagent"
-version = "0.2.0"
+version = "0.3.0"
 description = "Reusable subagent delegation interface, CLI, stdio MCP server, and Antigravity plugin for delegating deep reasoning tasks via the local codex CLI."
 readme = "README.md"
 license = { file = "LICENSE" }

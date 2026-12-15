@@ -123,6 +123,13 @@ def create_server(
 def main() -> None:
     """Stdio MCP entrypoint for `astra-subagent-mcp`."""
     _configure_logging()
+    if sys.stdin.isatty():
+        sys.stderr.write(
+            "astra-subagent-mcp: waiting for MCP JSON-RPC requests on stdio.\n"
+            "Tip: Run `astra-subagent doctor` to verify codex, "
+            "`astra-subagent plugin install` for Antigravity, or `astra-subagent --help`.\n"
+        )
+        sys.stderr.flush()
     create_server().run(transport="stdio")
 
 

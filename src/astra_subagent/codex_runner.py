@@ -17,6 +17,21 @@ from pydantic import BaseModel, Field
 from astra_subagent.config import AstraConfig, SandboxMode, resolve_codex_bin
 
 VALID_SANDBOXES = set(get_args(SandboxMode))
+_UNSET: Any = object()
+REQUIRED_EXEC_FLAGS: tuple[str, ...] = (
+    "--ephemeral",
+    "--ignore-user-config",
+    "--ignore-rules",
+    "--skip-git-repo-check",
+    "--json",
+    "--color",
+    "--output-schema",
+    "-s",
+    "-o",
+    "-C",
+    "-m",
+    "-c",
+)
 
 
 class CodexRunResult(BaseModel):
@@ -357,12 +372,52 @@ class CodexRunner:
                 error=f"Failed to run codex login status: {exc}",
             )
 
+    def check_flags(self, timeout_s: float = 15.0) -> dict[str, Any]:
+        """Inspect `codex exec --help` to verify required flags exist without spending tokens."""
+        if not math.isfinite(timeout_s) or timeout_s <= 0:
+            raise ValueError("timeout_s must be finite and > 0.")
+        try:
+            codex_bin = resolve_codex_bin(self.config.codex_bin)
+        except FileNotFoundError as exc:
+            return {"ok": False, "error": str(exc), "missing_flags": list(REQUIRED_EXEC_FLAGS)}
+
+        try:
+            proc = subprocess.run(
+                [codex_bin, "exec", "--help"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout_s,
+                check=False,
+            )
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            return {
+                "ok": False,
+                "error": f"Failed to run codex exec --help: {exc}",
+                "missing_flags": list(REQUIRED_EXEC_FLAGS),
+            }
+
+        help_text = f"{proc.stdout}\n{proc.stderr}"
+        if proc.returncode != 0:
+            return {
+                "ok": False,
+                "error": help_text.strip() or f"codex exec --help exited with {proc.returncode}",
+                "missing_flags": list(REQUIRED_EXEC_FLAGS),
+            }
+        missing = [flag for flag in REQUIRED_EXEC_FLAGS if flag not in help_text]
+        return {
+            "ok": not missing,
+            "checked_flags": list(REQUIRED_EXEC_FLAGS),
+            "missing_flags": missing,
+        }
+
     def run(
         self,
         prompt: str,
         *,
         cwd: str | Path | None = None,
-        timeout_s: float | None = None,
+        timeout_s: float | None = _UNSET,
         sandbox: SandboxMode | None = None,
         output_schema: dict[str, Any] | None = None,
         dry_run: bool = False,
@@ -371,8 +426,12 @@ class CodexRunner:
         if not prompt or not prompt.strip():
             raise ValueError("Prompt must not be empty.")
 
-        effective_timeout = self.config.timeout_s if timeout_s is None else timeout_s
-        if not math.isfinite(effective_timeout) or effective_timeout <= 0:
+        effective_timeout: float | None = (
+            self.config.timeout_s if timeout_s is _UNSET else timeout_s
+        )
+        if effective_timeout is not None and (
+            not math.isfinite(effective_timeout) or effective_timeout <= 0
+        ):
             raise ValueError("timeout_s must be finite and > 0.")
 
         if cwd is not None and not str(cwd).strip():
@@ -552,7 +611,8 @@ class CodexRunner:
 
             error_msg: str | None = None
             if timed_out:
-                error_msg = f"codex exec timed out after {effective_timeout:g}s"
+                to_label = f"{effective_timeout:g}s" if effective_timeout is not None else "limit"
+                error_msg = f"codex exec timed out after {to_label}"
             elif exit_code != 0:
                 if parsed["turn_failed_errors"]:
                     error_msg = "; ".join(parsed["turn_failed_errors"])

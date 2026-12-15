@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PINNED_BIN_FILE="$SCRIPT_DIR/.astra-subagent-bin"
+
 if [[ -n "${ASTRA_SUBAGENT_BIN:-}" ]]; then
   BIN="$ASTRA_SUBAGENT_BIN"
+elif [[ -f "$PINNED_BIN_FILE" ]]; then
+  BIN="$(tr -d '\r\n' < "$PINNED_BIN_FILE")"
 elif command -v astra-subagent >/dev/null 2>&1; then
   BIN="$(command -v astra-subagent)"
 else
-  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   REPO_CANDIDATE="$(cd "$SCRIPT_DIR/../../../.." && pwd)/.venv/bin/astra-subagent"
   BIN="$REPO_CANDIDATE"
 fi
@@ -42,7 +46,7 @@ if [[ $# -eq 0 ]]; then
 fi
 
 case "$1" in
-  run|dry-run|doctor|config|mcp-config|-h|--help)
+  run|dry-run|doctor|config|mcp-config|install-mcp|uninstall-mcp|plugin|serve|-h|--help|-V|--version)
     exec "$BIN" "$@"
     ;;
   *)
